@@ -1,9 +1,7 @@
-// backend/app.js
 require("dotenv").config();
 const express = require("express");
 const mongoose = require("mongoose");
 const cors = require("cors");
-
 
 // Import routes
 const userRoutes = require("./routes/users");
@@ -16,14 +14,15 @@ app.use(cors());
 app.use(express.json());
 
 // MongoDB Connection
-mongoose.connect("mongodb://127.0.0.1:27017/recipesDB", {
-  useNewUrlParser: true,
-  useUnifiedTopology: true,
-})
+mongoose
+  .connect("mongodb://127.0.0.1:27017/recipesDB", {
+    useNewUrlParser: true,
+    useUnifiedTopology: true,
+  })
   .then(() => console.log("✅ Connected to MongoDB"))
   .catch((err) => console.error("❌ MongoDB connection error:", err));
 
-// require Recipe model from models/Recipe.js
+// Require Recipe model
 const Recipe = require("./models/Recipe");
 
 /* ==========================
@@ -38,9 +37,7 @@ app.get("/", (req, res) => {
 // User routes (Firebase auth + Mongo user profile)
 app.use(userRoutes);
 
-/* ---- RECIPE ROUTES ---- */
-
-// Create ONE recipe
+/* ---- CREATE RECIPES ---- */
 app.post("/recipes", async (req, res) => {
   try {
     const { title, ingredients, instructions, time } = req.body;
@@ -56,22 +53,7 @@ app.post("/recipes", async (req, res) => {
   }
 });
 
-// Create MULTIPLE recipes (bulk insert)
-app.post("/recipes/bulk", async (req, res) => {
-  try {
-    const recipes = req.body;
-    if (!Array.isArray(recipes) || recipes.length === 0) {
-      return res.status(400).json({ error: "Request body must be a non-empty array" });
-    }
-    const inserted = await Recipe.insertMany(recipes);
-    res.status(201).json({ message: "Recipes inserted successfully", data: inserted });
-  } catch (error) {
-    console.error("❌ Bulk insert error:", error);
-    res.status(500).json({ error: error.message });
-  }
-});
-
-// Read all recipes
+/* ---- GET ALL ---- */
 app.get("/recipes", async (req, res) => {
   try {
     const recipes = await Recipe.find();
@@ -82,47 +64,56 @@ app.get("/recipes", async (req, res) => {
   }
 });
 
-// 🔍 Search recipes by ingredients
-app.post("/recipes/search", async (req, res) => {
+/* ---- DETAILED SUGGESTIONS ---- */
+app.post("/recipes/suggest", async (req, res) => {
   try {
     const { ingredients } = req.body;
-
     if (!ingredients || !Array.isArray(ingredients) || ingredients.length === 0) {
       return res.status(400).json({ error: "Ingredients must be a non-empty array" });
     }
 
-    // ✅ Synonym mapper
-    const synonyms = {
-      spaghetti: "pasta",
-      macaroni: "pasta",
-      chilli: "chili",
-      aubergine: "eggplant",
-      courgette: "zucchini",
-    };
+    // Normalize
+    const normalizedIngredients = ingredients.map((i) => i.toLowerCase().trim());
 
-    // normalize ingredients
-    const normalized = ingredients.map(i =>
-      synonyms[i.toLowerCase().trim()] || i.toLowerCase().trim()
-    );
-
-    // build regex queries
-    const regexQueries = normalized.map(ing => ({
-      $or: [
-        { ingredients: { $regex: ing, $options: "i" } },
-        { title: { $regex: ing, $options: "i" } }
-      ]
+    // Find recipes that match any ingredient
+    const regexQueries = normalizedIngredients.map((ing) => ({
+      ingredients: { $regex: ing, $options: "i" },
     }));
 
-    // search for ANY ingredient match
-    const recipes = await Recipe.find({ $or: regexQueries });
+    const matchedRecipes = await Recipe.find({ $or: regexQueries });
 
-    if (recipes.length === 0) {
-      return res.status(404).json({ error: "No recipes found for given ingredients" });
+    if (matchedRecipes.length === 0) {
+      return res.status(404).json({
+        message: "No matching recipes found.",
+        results: [],
+      });
     }
 
-    res.json(recipes);
+    // Scoring logic
+    const scoredRecipes = matchedRecipes
+      .map((recipe) => {
+        const matchCount = normalizedIngredients.filter((ing) =>
+          recipe.ingredients.some((rIng) => rIng.toLowerCase().includes(ing))
+        ).length;
+        return { recipe, matchCount };
+      })
+      .sort((a, b) => b.matchCount - a.matchCount);
+
+    const results = scoredRecipes.map((item) => ({
+      title: item.recipe.title,
+      time: item.recipe.time,
+      ingredients: item.recipe.ingredients,
+      instructions: item.recipe.instructions,
+      matchScore: `${item.matchCount} ingredient${item.matchCount > 1 ? "s" : ""} matched`,
+    }));
+
+    res.json({
+      message: "Recipes suggested successfully!",
+      totalMatches: results.length,
+      results,
+    });
   } catch (error) {
-    console.error("❌ Search error:", error);
+    console.error("❌ Suggestion error:", error);
     res.status(500).json({ error: error.message });
   }
 });

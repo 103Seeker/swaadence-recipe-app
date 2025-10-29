@@ -5,18 +5,50 @@ import Button from "../components/ui/Button";
 export default function IngredientsPage() {
   const [ingredients, setIngredients] = useState([]);
   const [input, setInput] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
   const router = useRouter();
 
   const addIngredient = () => {
-    if (input.trim() && !ingredients.includes(input.trim())) {
-      setIngredients([...ingredients, input.trim()]);
+    const trimmed = input.trim();
+    if (trimmed && !ingredients.includes(trimmed)) {
+      setIngredients([...ingredients, trimmed]);
       setInput("");
     }
   };
 
-  const searchRecipes = () => {
-    localStorage.setItem("ingredients", JSON.stringify(ingredients));
-    router.push("/recipes");
+  const searchRecipes = async () => {
+    if (ingredients.length === 0) {
+      setError("Please add at least one ingredient.");
+      return;
+    }
+
+    setError("");
+    setLoading(true);
+
+    try {
+      // 🔥 Fetch from backend
+      const res = await fetch(`${process.env.NEXT_PUBLIC_BACKEND_URL}/recipes/search`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ingredients }),
+      });
+
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message || "Failed to fetch recipes");
+
+      // ✅ Save results & ingredients
+      localStorage.setItem("recipes", JSON.stringify(data.recipes || []));
+      localStorage.setItem("ingredients", JSON.stringify(ingredients));
+
+      // Navigate to /recipes page
+      router.push("/recipes");
+    } catch (err) {
+      console.error("Recipe search error:", err);
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -50,11 +82,14 @@ export default function IngredientsPage() {
           ))}
         </div>
 
+        {error && <p className="text-red-500 text-sm mb-3">{error}</p>}
+
         <Button
           onClick={searchRecipes}
+          disabled={loading}
           className="w-full bg-brand text-white hover:brightness-95"
         >
-          Search Recipes
+          {loading ? "Searching..." : "Search Recipes"}
         </Button>
       </main>
     </div>

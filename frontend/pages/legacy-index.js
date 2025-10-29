@@ -2,7 +2,7 @@
 import { useState } from "react";
 import "bootstrap/dist/css/bootstrap.min.css";
 import IngredientForm from "../components/IngredientForm";
-import SuggestedRecipes from "../components/SuggestedRecipes";
+import SuggestedRecipes from "../components/ui/SuggestedRecipes";
 
 export default function Home() {
   const [recipes, setRecipes] = useState([]);
